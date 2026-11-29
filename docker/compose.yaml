@@ -1,0 +1,57 @@
+# A braking_system konténer futtatási beállításai. Kezelés: ./docker/aeb.sh
+name: braking_system
+
+services:
+  aeb:
+    image: ${AEB_IMAGE:-ghcr.io/vvt-sze/braking_system:latest}
+    container_name: braking_system
+    command:
+      - /workspace/ros2_ws/src/braking_system/start.sh
+      - safety_distance:=${SAFETY_DISTANCE:-10.0}
+
+    # GPU (a hoston NVIDIA driver + NVIDIA Container Toolkit kell)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    # ROS2/DDS: a host hálózatát és shared memory-ját használja
+    network_mode: host
+    ipc: host
+
+    # A host userével fut (aeb.sh állítja be), hogy a DDS shared memory a
+    # hoston futó node-okkal is működjön.
+    user: "${AEB_UID:-1000}:${AEB_GID:-1000}"
+
+    environment:
+      # Érték nélkül: a host shelljéből veszi át; ami ott nincs beállítva,
+      # az a konténerben sincs - ugyanúgy viselkedik, mint docker nélkül.
+      - ROS_DOMAIN_ID
+      - ROS_LOCALHOST_ONLY
+      - RMW_IMPLEMENTATION
+      - CYCLONEDDS_URI
+      - FASTRTPS_DEFAULT_PROFILES_FILE
+      # a host user nem létezik a konténerben, kell egy írható HOME
+      - HOME=/tmp
+      - ROS_LOG_DIR=/tmp/ros_log
+      - PYTHONUNBUFFERED=1
+      - RCUTILS_LOGGING_BUFFERED_STREAM=0
+      - RCUTILS_COLORIZED_OUTPUT=1
+
+    init: true
+    stop_signal: SIGINT # a ros2 launch erre áll le rendesen
+    stop_grace_period: 15s
+
+    # Alapból NEM indul újra magától (gépindításkor sem) - egy fékező
+    # rendszernél ez legyen tudatos döntés. Bekapcsolás:
+    #   AEB_RESTART=unless-stopped ./docker/aeb.sh start
+    restart: ${AEB_RESTART:-no}
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

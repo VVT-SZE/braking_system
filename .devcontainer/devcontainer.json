@@ -2,7 +2,8 @@
     "name": "braking_system - teljes ROS2 Humble + perception (GPU)",
     "build": {
         "dockerfile": "Dockerfile",
-        "context": ".."
+        "context": "..",
+        "target": "dev"
     },
     "workspaceMount": "source=${localWorkspaceFolder},target=/workspace/ros2_ws/src/braking_system,type=bind",
     "workspaceFolder": "/workspace/ros2_ws/src/braking_system",
@@ -12,12 +13,13 @@
     "runArgs": [
         "--gpus=all",
         "--network=host",
-        "--shm-size=16g"
+        "--ipc=host"
     ],
     "remoteUser": "vscode",
     "updateRemoteUserUID": true,
     "containerEnv": {
-        "PYTHONUNBUFFERED": "1"
+        "PYTHONUNBUFFERED": "1",
+        "ROS_DOMAIN_ID": "${localEnv:ROS_DOMAIN_ID:0}"
     },
     "postCreateCommand": "bash .devcontainer/post-create.sh",
     "customizations": {

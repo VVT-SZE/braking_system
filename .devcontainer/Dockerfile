@@ -3,7 +3,7 @@
 # "devcontainer" szekcióját arról, miért váltottunk a sima host-venv-ről
 # erre (a host apt-csomagjaival való ütközés, pl. a régi python3-coverage
 # vs. numba hiba, ami csak a venv-es próbán jött elő).
-FROM ros:humble-ros-base
+FROM ros:humble-ros-base AS dev
 
 ARG USERNAME=vscode
 ARG USER_UID=1000
@@ -37,6 +37,7 @@ RUN apt-get update \
         python3-pip \
         python3-rosdep \
         python3-vcstool \
+        ros-humble-rmw-cyclonedds-cpp \
         sudo \
         wget
 
@@ -63,42 +64,27 @@ RUN mkdir -p ${ROS2_WS}/src
 # ============================================================
 RUN python3 -m pip install --upgrade pip
 
-# setuptools>=80 kidobta a pkg_resources-t, a mmcv (évekkel ezelőtti)
-# setup.py-ja viszont még azt importálja - ezért pinnelt, régebbi
-# setuptools kell a mmcv-forrásfordításhoz (lásd lentebb).
+# setuptools>=80 kidobta a pkg_resources-t, amit a régebbi csomagok még
+# importálnak - ezért pinnelt, régebbi setuptools.
 RUN python3 -m pip install "setuptools==69.5.1" wheel
 
-# torch előre, külön (ugyanaz a verzió, mint a requirements.txt-ben) - a
-# mmcv forrásfordítása ez ellen linkel.
+# torch előre, külön (ugyanaz a verzió, mint a requirements.txt-ben).
 RUN python3 -m pip install --resume-retries 50 \
     --extra-index-url https://download.pytorch.org/whl/cu121 \
     torch==2.1.0+cu121 torchvision==0.16.0+cu121 triton==2.1.0
 
-# A mmcv CUDA-s prebuilt wheel-je a download.openmmlab.com-ról (Aliyun
-# OSS, Kína) ehhez a hálózathoz tartósan nagyon lassú/megszakadó
-# (DIREKTBEN mérve, többször: 0-80 kB/s, néha percekig 0 byte, sosem
-# futott végig). A conda-forge-os alternatíva (más CDN, gyors) viszont
-# a SAJÁT, conda-forge-os pytorch-buildje ellen van fordítva, ami a mi
-# pip-es torch-unkkal ABI-inkompatibilisnek bizonyult.
-#
-# EZÉRT: a mmcv-t PyPI FORRÁSBÓL fordítjuk (471 KB-os tar.gz, nem a
-# 94 MB-os wheel) - ez teljesen kiiktatja a lassú/instabil hálózati
-# függőséget. EGYETLEN hátránya: a Docker build-nek NINCS GPU-elérése
-# (a --gpus=all csak futásidőben érvényes), így a mmcv ops-ok CPU-only
-# módban fordulnak - ezt direktben leteszteltem (8m42s, torch+mmcv
-# import OK, ops.nms helyes eredményt ad CPU-n). GPU-s detekcióhoz ezt
-# a mmcv-t később, futásidőben (a konténerben, amikor már van GPU)
-# kell majd frissíteni a prebuilt CUDA wheel-re - lásd README.md.
-# --no-build-isolation: hogy a FENTEBB pinnelt setuptools==69.5.1-et
-# használja a build, ne egy friss (pkg_resources nélküli) verziót.
-RUN python3 -m pip install --no-build-isolation --no-binary mmcv "mmcv==2.1.0"
+# CUDA-s, előre fordított mmcv (forrásból fordítva CPU-only lenne, mert a
+# build alatt nincs GPU). A download.openmmlab.com egyes hálózatokról
+# nagyon lassú lehet - ilyenkor a GitHub Actions-ös buildet használd.
+RUN python3 -m pip install --resume-retries 50 --only-binary mmcv \
+    -f https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html "mmcv==2.1.0"
 
 # A requirements.txt innen már csak azt telepíti, ami még nincs meg - a
 # torch-ot és a mmcv-t pip "Requirement already satisfied"-ként átugorja.
 COPY aeb_perception/requirements.txt /tmp/aeb_perception_requirements.txt
 RUN python3 -m pip install --resume-retries 50 -r /tmp/aeb_perception_requirements.txt \
     && rm /tmp/aeb_perception_requirements.txt \
-    && python3 -c "import torch, mmcv, mmdet, mmdet3d; from mmcv import ops; assert callable(ops.nms); print('ML-stack smoke-teszt OK (CPU-s mmcv-vel).')"
+    && python3 -c "import torch, mmcv, mmdet, mmdet3d; from mmcv import ops; assert callable(ops.nms); v = ops.get_compiling_cuda_version(); assert v.startswith('12.'), v; print('ML-stack smoke-teszt OK, mmcv CUDA', v)"
 
 # ============================================================
 # A braking_system 3 külön repóból kér message-csomagokat (NEM a
@@ -144,3 +130,24 @@ RUN chown -R "${USERNAME}:${USERNAME}" "${ROS2_WS}"
 
 USER ${USERNAME}
 WORKDIR ${ROS2_WS}
+
+# ============================================================
+# "release" stage: a feltölthető, önmagában futtatható image - a fenti
+# "dev" környezet + a braking_system forrása lefordítva. A devcontainer
+# NEM ezt használja (devcontainer.json "target": "dev").
+# ============================================================
+FROM dev AS release
+
+COPY --chown=vscode:vscode . ${ROS2_WS}/src/braking_system
+
+USER root
+RUN apt-get update \
+    && . /opt/ros/humble/setup.sh \
+    && rosdep update \
+    && rosdep install --from-paths ${ROS2_WS}/src --ignore-src -y --rosdistro humble \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+USER vscode
+RUN . /opt/ros/humble/setup.sh \
+    && colcon build --symlink-install

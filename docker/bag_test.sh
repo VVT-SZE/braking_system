@@ -10,6 +10,9 @@ source /workspace/ros2_ws/install/setup.bash
 if ! ros2 pkg prefix foxglove_bridge >/dev/null 2>&1 \
     || ! ros2 pkg prefix rosbag2_storage_mcap >/dev/null 2>&1; then
     echo "[bag teszt] hiányzó kiegészítők telepítése (régebbi image)..."
+    # az alap Ubuntu szerverek időnként nem érhetők el, lásd a Dockerfile-t
+    sudo sed -i -E 's#http://(archive|security)\.ubuntu\.com/ubuntu/?#http://azure.archive.ubuntu.com/ubuntu/#g' \
+        /etc/apt/sources.list
     sudo apt-get update -qq
     sudo apt-get install -y -qq --no-install-recommends \
         ros-humble-foxglove-bridge ros-humble-rosbag2-storage-mcap >/dev/null

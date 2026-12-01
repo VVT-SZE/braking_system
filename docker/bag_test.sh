@@ -18,7 +18,11 @@ if ! ros2 pkg prefix foxglove_bridge >/dev/null 2>&1 \
         ros-humble-foxglove-bridge ros-humble-rosbag2-storage-mcap >/dev/null
 fi
 
-ros2 launch foxglove_bridge foxglove_bridge_launch.xml >/tmp/foxglove.log 2>&1 &
+# min/max_qos_depth: alapból a bridge 1-es mélységgel iratkozik fel, így a
+# /tf_static több üzenetéből csak az utolsó jut el a Foxglove-hoz, és ott
+# "Missing transform" hiba lesz.
+ros2 run foxglove_bridge foxglove_bridge --ros-args \
+    -p min_qos_depth:=100 -p max_qos_depth:=100 >/tmp/foxglove.log 2>&1 &
 /workspace/ros2_ws/src/braking_system/start.sh \
     "safety_distance:=${SAFETY_DISTANCE:-10.0}" &
 

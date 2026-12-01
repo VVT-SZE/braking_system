@@ -84,6 +84,11 @@ aeb_perception_node:
     # hangoljátok vissza 1.0-ra vagy közbülső értékre.
     intensity_scale: 100.0
 
+aeb_detection_visualizer:
+  ros__parameters:
+    # a markerek ennek a pontfelhőnek a frame-jében jelennek meg
+    lidar_topic: "/luminar_pcl"
+
 aeb_adapter_node:
   ros__parameters:
     detections_topic: "/perception/detections"

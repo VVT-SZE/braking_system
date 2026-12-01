@@ -1,9 +1,55 @@
-# A braking_system konténer futtatási beállításai. Kezelés: ./docker/aeb.sh
+# ÉLŐ rendszer (autó / Linux gép). Kezelés: ./docker/aeb.sh
+# Felvételes teszthez lásd compose.bag.yaml.
 name: braking_system
+
+# az "aeb" és a "foxglove" service közös beállításai
+x-ros: &ros
+  image: ${AEB_IMAGE:-ghcr.io/vvt-sze/braking_system:latest}
+
+  # ROS2/DDS: a host hálózatát használja
+  network_mode: host
+  ipc: host
+
+  # nem rootként fut, hanem a host userével (aeb.sh állítja be)
+  user: "${AEB_UID:-1000}:${AEB_GID:-1000}"
+
+  volumes:
+    - ./fastdds_udp.xml:/aeb_docker/fastdds_udp.xml:ro
+
+  environment:
+    # Érték nélkül: a host shelljéből veszi át; ami ott nincs beállítva,
+    # az a konténerben sincs - ugyanúgy viselkedik, mint docker nélkül.
+    - ROS_DOMAIN_ID
+    - ROS_LOCALHOST_ONLY
+    - RMW_IMPLEMENTATION
+    - CYCLONEDDS_URI
+    # csak UDP, hogy a LiDAR driver bármilyen userrel futhasson (lásd az xml-t)
+    - FASTRTPS_DEFAULT_PROFILES_FILE=${FASTRTPS_DEFAULT_PROFILES_FILE:-/aeb_docker/fastdds_udp.xml}
+    # a host user nem létezik a konténerben, kell egy írható HOME
+    - HOME=/tmp
+    - ROS_LOG_DIR=/tmp/ros_log
+    - PYTHONUNBUFFERED=1
+    - RCUTILS_LOGGING_BUFFERED_STREAM=0
+    - RCUTILS_COLORIZED_OUTPUT=1
+
+  init: true
+  stop_signal: SIGINT # a ros2 launch erre áll le rendesen
+  stop_grace_period: 15s
+
+  # Alapból NEM indul újra magától (gépindításkor sem) - egy fékező
+  # rendszernél ez legyen tudatos döntés. Bekapcsolás:
+  #   AEB_RESTART=unless-stopped ./docker/aeb.sh start
+  restart: ${AEB_RESTART:-no}
+
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
 
 services:
   aeb:
-    image: ${AEB_IMAGE:-ghcr.io/vvt-sze/braking_system:latest}
+    <<: *ros
     container_name: braking_system
     command:
       - /workspace/ros2_ws/src/braking_system/start.sh
@@ -18,40 +64,17 @@ services:
               count: all
               capabilities: [gpu]
 
-    # ROS2/DDS: a host hálózatát és shared memory-ját használja
-    network_mode: host
-    ipc: host
-
-    # A host userével fut (aeb.sh állítja be), hogy a DDS shared memory a
-    # hoston futó node-okkal is működjön.
-    user: "${AEB_UID:-1000}:${AEB_GID:-1000}"
-
-    environment:
-      # Érték nélkül: a host shelljéből veszi át; ami ott nincs beállítva,
-      # az a konténerben sincs - ugyanúgy viselkedik, mint docker nélkül.
-      - ROS_DOMAIN_ID
-      - ROS_LOCALHOST_ONLY
-      - RMW_IMPLEMENTATION
-      - CYCLONEDDS_URI
-      - FASTRTPS_DEFAULT_PROFILES_FILE
-      # a host user nem létezik a konténerben, kell egy írható HOME
-      - HOME=/tmp
-      - ROS_LOG_DIR=/tmp/ros_log
-      - PYTHONUNBUFFERED=1
-      - RCUTILS_LOGGING_BUFFERED_STREAM=0
-      - RCUTILS_COLORIZED_OUTPUT=1
-
-    init: true
-    stop_signal: SIGINT # a ros2 launch erre áll le rendesen
-    stop_grace_period: 15s
-
-    # Alapból NEM indul újra magától (gépindításkor sem) - egy fékező
-    # rendszernél ez legyen tudatos döntés. Bekapcsolás:
-    #   AEB_RESTART=unless-stopped ./docker/aeb.sh start
-    restart: ${AEB_RESTART:-no}
-
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
+  # Élő megjelenítés: Foxglove -> ws://<a gép címe>:8765
+  # CSAK OLVASHATÓ: a Foxglove-ból nem lehet topicra publikálni, service-t
+  # hívni vagy paramétert átírni.
+  foxglove:
+    <<: *ros
+    container_name: braking_system_foxglove
+    command:
+      - bash
+      - -c
+      - >-
+        source /workspace/ros2_ws/install/setup.bash &&
+        exec ros2 run foxglove_bridge foxglove_bridge --ros-args
+        -p port:=${FOXGLOVE_PORT:-8765}
+        -p capabilities:="[connectionGraph]"

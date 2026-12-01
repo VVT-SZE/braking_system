@@ -138,9 +138,19 @@ WORKDIR ${ROS2_WS}
 # ============================================================
 FROM dev AS release
 
+# Foxglove bridge (élő megjelenítés) és .mcap felvételek lejátszása. Szándékosan
+# itt van, nem a "dev" elején, hogy a Python ML-stack build cache-e megmaradjon.
+USER root
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        -o Acquire::Retries=5 \
+        ros-humble-foxglove-bridge \
+        ros-humble-rosbag2-storage-mcap \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --chown=vscode:vscode . ${ROS2_WS}/src/braking_system
 
-USER root
 RUN apt-get update \
     && . /opt/ros/humble/setup.sh \
     && rosdep update \

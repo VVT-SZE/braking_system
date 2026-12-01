@@ -1,0 +1,7 @@
+# Bag lejátszáshoz: a TF listener "transient_local"-t kér, e nélkül a
+# /tf_static nem jut el a node-okhoz ("lexus3/base_link ... does not exist").
+/tf_static:
+  history: keep_last
+  depth: 100
+  reliability: reliable
+  durability: transient_local

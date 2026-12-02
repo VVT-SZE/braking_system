@@ -138,21 +138,12 @@ WORKDIR ${ROS2_WS}
 # ============================================================
 FROM dev AS release
 
-# Foxglove bridge (élő megjelenítés) és .mcap felvételek lejátszása. Szándékosan
-# itt van, nem a "dev" elején, hogy a Python ML-stack build cache-e megmaradjon.
 USER root
 # Az Ubuntu alap szerverei (archive/security.ubuntu.com) időnként nem érhetők el
 # (a GitHub build gépéről sem), ezért innentől az Azure tükörről telepítünk.
 ARG UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu/
 RUN sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#${UBUNTU_MIRROR}#g" \
-        /etc/apt/sources.list \
-    && apt-get update \
-    && apt-get install --yes --no-install-recommends \
-        -o Acquire::Retries=5 \
-        ros-humble-foxglove-bridge \
-        ros-humble-rosbag2-storage-mcap \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+        /etc/apt/sources.list
 
 COPY --chown=vscode:vscode . ${ROS2_WS}/src/braking_system
 

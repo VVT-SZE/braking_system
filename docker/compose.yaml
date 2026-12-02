@@ -1,8 +1,7 @@
 # ÉLŐ rendszer (autó / Linux gép). Kezelés: ./docker/aeb.sh
-# Felvételes teszthez lásd compose.bag.yaml.
 name: braking_system
 
-# az "aeb" és a "foxglove" service közös beállításai
+# az "aeb" service beállításai
 x-ros: &ros
   image: ${AEB_IMAGE:-ghcr.io/vvt-sze/braking_system:latest}
 
@@ -63,22 +62,3 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
-
-  # Élő megjelenítés: Foxglove -> ws://<a gép címe>:8765
-  # CSAK OLVASHATÓ: a Foxglove-ból nem lehet topicra publikálni, service-t
-  # hívni vagy paramétert átírni.
-  # min/max_qos_depth: nélküle a /tf_static több üzenetéből csak az utolsó jut
-  # el a Foxglove-hoz ("Missing transform").
-  foxglove:
-    <<: *ros
-    container_name: braking_system_foxglove
-    command:
-      - bash
-      - -c
-      - >-
-        source /workspace/ros2_ws/install/setup.bash &&
-        exec ros2 run foxglove_bridge foxglove_bridge --ros-args
-        -p port:=${FOXGLOVE_PORT:-8765}
-        -p min_qos_depth:=100
-        -p max_qos_depth:=100
-        -p capabilities:="[connectionGraph]"

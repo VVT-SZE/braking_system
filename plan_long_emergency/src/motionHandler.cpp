@@ -1,4 +1,5 @@
 #include <plan_long_emergency/motionHandler.hpp>
+#include <algorithm>
 
 brakingSystem::MotionHandler::MotionHandler() : Node("plan_long_emergency")
 {
@@ -9,7 +10,6 @@ brakingSystem::MotionHandler::MotionHandler() : Node("plan_long_emergency")
     this->declare_parameter<double>("safety_distance", 10.0);
 
     std::string inputTopicEgo, inputTopicScenario, inputTopicTargetSpace, outputTopicTrajectory;
-    double safety_distance;
 
     this->get_parameter("input_topic_ego", inputTopicEgo);
     this->get_parameter("input_topic_scenario", inputTopicScenario);
@@ -119,18 +119,36 @@ void brakingSystem::MotionHandler::targetSpaceCallback(const crp_msgs::msg::Targ
 
             RCLCPP_INFO(this->get_logger(), "Object at X: %f, Y: %f", obj_x, obj_y);
 
-            m_trajectory = trajectoryCalculator->calcTrajectory(
-                obj_x,
-                obj_v,
-                obj_a,
-                ego_v,
-                ego_a);   
+            constexpr double kMinTargetDistance = 1.0; // m
+            if (obj_x - safety_distance < kMinTargetDistance)
+            {
+                // Az akadály már a biztonsági távolságon belül van: a pályaszámítás
+                // ilyenkor értelmetlen (negatív t_c), ezért azonnali megállást kérünk.
+                RCLCPP_WARN(this->get_logger(),
+                    "Object at %.2f m is inside the safety distance (%.2f m) - requesting stop.",
+                    obj_x, safety_distance);
+                m_trajectory = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}};
+            }
+            else
+            {
+                m_trajectory = trajectoryCalculator->calcTrajectory(
+                    obj_x,
+                    obj_v,
+                    obj_a,
+                    ego_v,
+                    ego_a);
+            }
+            m_last_plan_time_ = this->now();   
                 m_replanning_needed_ = false;
                 m_planning_distance_ = 0.0f;
         }
         else{
-            // integrating planning distance - until object is reached
-            m_planning_distance_ = m_planning_distance_ + 0.02f * ego_v;
+            // A megtett utat a TÉNYLEGES eltelt idővel integráljuk (nem feltételezett
+            // 50 Hz-cel), különben a pálya elcsúszik a valós mozgáshoz képest.
+            const rclcpp::Time now = this->now();
+            const double dt = std::clamp((now - m_last_plan_time_).seconds(), 0.0, 0.2);
+            m_planning_distance_ += dt * ego_v;
+            m_last_plan_time_ = now;
         }
 
     } 
@@ -161,6 +179,18 @@ void brakingSystem::MotionHandler::targetSpaceCallback(const crp_msgs::msg::Targ
 
             trajectory_msg.points.push_back(tp);
         }        
+    }
+
+    // Ha az autó a terv végére ért, a pálya kiürülne - a controller ilyenkor az
+    // aktuális sebességet küldené (a fék elengedése). Inkább a terv végső
+    // sebességét tartjuk (álló akadálynál 0).
+    if (trajectory_msg.points.empty() && is_emergency && !m_trajectory.empty())
+    {
+        autoware_planning_msgs::msg::TrajectoryPoint tp;
+        tp.pose.position.x = 0.0;
+        tp.pose.position.y = 0.0;
+        tp.longitudinal_velocity_mps = m_trajectory.back()[2];
+        trajectory_msg.points.push_back(tp);
     }
 
     // publish trajectory

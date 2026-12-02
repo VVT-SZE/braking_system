@@ -36,7 +36,13 @@ namespace brakingSystem
         // back to NO_ACTION - see object_loss_grace_period.
         std::vector<autoware_perception_msgs::msg::PredictedObject> m_last_critical_objects_;
         rclcpp::Time m_last_critical_objects_time_;
-        double m_object_loss_grace_period_{0.3};
+        double m_object_loss_grace_period_{1.0};
+
+        // Ha ennyi ideig nem érkezik "scenario" üzenet (perception/TF/odom kiesett),
+        // a tárolt objektumok elavultnak számítanak és eldobjuk őket - különben az
+        // utolsó állapot örökre megmaradna.
+        double m_scenario_timeout_{1.5};
+        rclcpp::Time m_last_scenario_time_{0, 0, RCL_ROS_TIME};
 
         // Store the latest ego pose and heading
         geometry_msgs::msg::Pose m_ego_pose_;

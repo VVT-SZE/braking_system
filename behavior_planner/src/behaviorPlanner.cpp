@@ -12,7 +12,8 @@ brakingSystem::BehaviorPlanner::BehaviorPlanner() : Node("behavior_planner")
     this->declare_parameter<double>("publish_rate", 50.0);
     this->declare_parameter<double>("warning_threshold", -1.5);
     this->declare_parameter<double>("emergency_threshold", -2.5);
-    this->declare_parameter<double>("object_loss_grace_period", 0.3);
+    this->declare_parameter<double>("object_loss_grace_period", 1.0);
+    this->declare_parameter<double>("scenario_timeout", 1.5);
 
     std::string inputTopicEgo;
     std::string inputTopicScenario;
@@ -30,6 +31,8 @@ brakingSystem::BehaviorPlanner::BehaviorPlanner() : Node("behavior_planner")
     this->get_parameter<double>("warning_threshold", m_warning_threshold_);
     this->get_parameter<double>("emergency_threshold", m_emergency_threshold_);
     this->get_parameter<double>("object_loss_grace_period", m_object_loss_grace_period_);
+    this->get_parameter<double>("scenario_timeout", m_scenario_timeout_);
+    m_last_scenario_time_ = this->now();
 
     m_trajectory_calculator_ = std::make_unique<TrajectoryCalculation>(m_safety_distance_);
 
@@ -71,6 +74,7 @@ brakingSystem::BehaviorPlanner::BehaviorPlanner() : Node("behavior_planner")
 
 void brakingSystem::BehaviorPlanner::scenarioCallback(const crp_msgs::msg::Scenario::SharedPtr msg)
 {
+    m_last_scenario_time_ = this->now();
     // TODO: calculate distance based on left and right lane distance from each other.
     double lane_width = 4.0;
     if (!msg->paths.empty() &&
@@ -117,6 +121,18 @@ void brakingSystem::BehaviorPlanner::run()
 {
     auto target_space_msg = crp_msgs::msg::TargetSpace();
     auto scenario_msg = tier4_planning_msgs::msg::Scenario();
+
+    // Elavult adat: a scenario callback csak új üzenetre frissít, nélküle a régi
+    // objektumok örökre "kritikusak" maradnának (a fékállapot beragadna).
+    if ((this->now() - m_last_scenario_time_).seconds() > m_scenario_timeout_ &&
+        (!m_critical_objects_.empty() || !m_last_critical_objects_.empty()))
+    {
+        RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+            "No scenario message for more than %.1fs - discarding stale objects (perception/TF/odom down?).",
+            m_scenario_timeout_);
+        m_critical_objects_.clear();
+        m_last_critical_objects_.clear();
+    }
     // TODO: implement the logic to determine the scenario and target space based on the critical objects and ego state. For now, we will just publish the closest critical object if it exists.
     const std::vector<autoware_perception_msgs::msg::PredictedObject> *active_objects = nullptr;
     if (!m_critical_objects_.empty())

@@ -36,6 +36,7 @@ namespace brakingSystem
 
         bool m_replanning_needed_{true};
         double m_planning_distance_{0.0f};
+        rclcpp::Time m_last_plan_time_{0, 0, RCL_ROS_TIME};
 
         std::vector<std::vector<double>> m_trajectory;
     };
